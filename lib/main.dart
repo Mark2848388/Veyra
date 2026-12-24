@@ -61,7 +61,7 @@ class CallService {
   stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':{'facingMode':'user','width':1280,'height':720,'frameRate':24}});
   local.srcObject=stream;
   channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false));
-  channel!.onBroadcast(event:'signal',callback:(payload){_signal(Map<String,dynamic>.from(payload));}).subscribe((state,error){
+  channel!.onBroadcast(event:'signal',callback:(payload){final data=payload['payload'];if(data is Map){_signal(Map<String,dynamic>.from(data));}else{_signal(Map<String,dynamic>.from(payload));}}).subscribe((state,error){
    if(state==RealtimeSubscribeStatus.subscribed){joined=true;_setStatus('Комната $room • ожидаем участников');_send({'type':'ready','from':id});}
    else if(error!=null){_setStatus('Ошибка Realtime: $error');}
   });
