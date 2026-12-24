@@ -66,6 +66,8 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
       - name: Generate Web platform
         run: flutter create --platforms=web --project-name veyra --org com.veyra .
       - run: flutter pub get
