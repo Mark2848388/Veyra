@@ -2,8 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-const url = String.fromEnvironment('SUPABASE_URL');
-const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+const url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://pidyifdlfnioqcgwunsw.supabase.co');
+const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY', defaultValue: 'sb_publishable_hGUR02GRRB_K-LZw5WGybw__KxFmbWq');
 const ready = url != '' && publishableKey != '';
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
