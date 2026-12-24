@@ -55,6 +55,7 @@ class CallService {
  final iceQueue=<String,List<RTCIceCandidate>>{}; final seen=<String>{};
  MediaStream? stream; RealtimeChannel? channel; void Function(String)? status; void Function()? changed;
  bool muted=false,cameraOff=false,joined=false; String room='';
+ void _setStatus(String value){status?.call(value);changed?.call();}
  Future<void> join(String roomId,void Function(String) onStatus) async {
   room=roomId;status=onStatus;await local.initialize();
   stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':{'facingMode':'user','width':1280,'height':720,'frameRate':24}});
