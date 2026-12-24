@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 const url = String.fromEnvironment('SUPABASE_URL');
-const anon = String.fromEnvironment('SUPABASE_ANON_KEY');
-const ready = url != '' && anon != '';
+const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+const ready = url != '' && publishableKey != '';
 Future<void> main() async {
  WidgetsFlutterBinding.ensureInitialized();
- if (ready) await Supabase.initialize(url: url, anonKey: anon);
+ if (ready) await Supabase.initialize(url: url, publishableKey: publishableKey);
  runApp(const VeyraApp());
 }
 class VeyraApp extends StatelessWidget {
@@ -59,7 +59,7 @@ class CallService {
   room=roomId;status=onStatus;await local.initialize();
   stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':{'facingMode':'user','width':1280,'height':720,'frameRate':24}});
   local.srcObject=stream;
-  channel=Supabase.instance.client.channel('veyra-room-$room');
+  channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false));
   channel!.onBroadcast(event:'signal',callback:(payload){_signal(Map<String,dynamic>.from(payload));}).subscribe((state,error){
    if(state==RealtimeSubscribeStatus.subscribed){joined=true;status?.call('Комната $room • ожидаем участников');_send({'type':'ready','from':id});}
    else if(error!=null){status?.call('Realtime: $error');}
