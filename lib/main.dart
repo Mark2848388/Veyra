@@ -89,7 +89,7 @@ class CallService {
  Future<void> _signal(Map<String,dynamic> m)async{
   final other=m['from']?.toString()??'';if(other.isEmpty||other==id||(m['to']!=null&&m['to']!=id))return;
   switch(m['type']){
-   case 'ready': _setStatus('Найден участник • согласуем соединение…');if(seen.add(other))await _send({'type':'ready','from':id,'to':other});if(id.compareTo(other)<0)await _offer(other);break;
+   case 'ready': if(seen.add(other)){_setStatus('Найден участник • согласуем соединение…');await _send({'type':'ready','from':id,'to':other});if(id.compareTo(other)<0)await _offer(other);}break;
    case 'offer':
     _setStatus('Получен запрос на видеосвязь…');final pc=await _getPeer(other);await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'offer'));await _flush(other,pc);
     final answer=await pc.createAnswer();await pc.setLocalDescription(answer);await _send({'type':'answer','from':id,'to':other,'sdp':answer.sdp});break;
