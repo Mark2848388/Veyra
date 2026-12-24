@@ -1,25 +1,33 @@
-name: Build Veyra
+name: Build and deploy Veyra
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
 concurrency:
-  group: veyra-build-${{ github.ref }}
+  group: veyra-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
-  build:
+  android:
+    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - name: Generate Android and Web folders
-        run: flutter create --platforms=android,web --project-name veyra --org com.veyra .
-      - name: Add Android permissions
+      - name: Generate Android platform
+        run: flutter create --platforms=android --project-name veyra --org com.veyra .
+      - name: Configure Android permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -33,19 +41,52 @@ jobs:
           <uses-feature android:name="android.hardware.camera" android:required="false"/>
           <uses-feature android:name="android.hardware.microphone" android:required="false"/>'''
           if "android.permission.CAMERA" not in s:
-              s = s.replace(marker, marker + "\n    " + permissions)
+              s = s.replace(marker, marker + "\\n    " + permissions)
           p.write_text(s)
           PY
       - run: flutter pub get
-      - name: Build APK
-        run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-      - name: Build Web
-        run: flutter build web --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      - name: Build release APK
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: veyra-android
+          name: veyra-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-      - uses: actions/upload-artifact@v4
+          if-no-files-found: error
+
+  web:
+    name: Build Flutter Web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
-          name: veyra-web
-          path: build/web/
+          channel: stable
+          cache: true
+      - name: Generate Web platform
+        run: flutter create --platforms=web --project-name veyra --org com.veyra .
+      - run: flutter pub get
+      - name: Build for GitHub Pages
+        run: flutter build web --release --base-href /Veyra/
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: Publish GitHub Pages
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy site
+        id: deployment
+        uses: actions/deploy-pages@v4
