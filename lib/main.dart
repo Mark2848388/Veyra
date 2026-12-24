@@ -62,14 +62,43 @@ class CallService {
   room=roomId;status=onStatus;await local.initialize();
   stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':{'facingMode':'user','width':1280,'height':720,'frameRate':24}});
   local.srcObject=stream;
-  channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false));
-  channel!.onBroadcast(event:'signal',callback:(payload){final data=payload['payload'];final message=data is Map?Map<String,dynamic>.from(data):Map<String,dynamic>.from(payload);_handleSignal(message);}).subscribe((state,error){
-   if(state==RealtimeSubscribeStatus.subscribed){joined=true;_setStatus('Supabase подключён • ожидаем второго участника');_send({'type':'ready','from':id});}
-   else if(error!=null){_setStatus('Ошибка Supabase Realtime: $error');}
+  channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false, enabled: true));
+  channel!.onBroadcast(event:'signal',callback:(payload){final data=payload['payload'];final message=data is Map?Map<String,dynamic>.from(data):Map<String,dynamic>.from(payload);_handleSignal(message);});
+  channel!.onPresenceSync((payload){_handlePresenceSync();});
+  channel!.subscribe((state,error) async {
+   if(state==RealtimeSubscribeStatus.subscribed){
+    joined=true;
+    _setStatus('Supabase подключён • регистрируем участника…');
+    try{
+     await channel!.track({'id':id,'joined_at':DateTime.now().toIso8601String()});
+     await _syncPresence();
+    }catch(e){_setStatus('Ошибка регистрации в комнате: $e');}
+   }else if(error!=null){_setStatus('Ошибка Supabase Realtime: $error');}
    else{_setStatus('Подключение к Supabase: $state');}
   });
  }
  Future<void> _send(Map<String,dynamic> data)async{try{if(channel==null||!channel!.canPush){_setStatus('Нет активного канала Supabase — сигнал не отправлен');return;}await channel!.sendBroadcastMessage(event:'signal',payload:data);}catch(e){_setStatus('Не удалось отправить сигнал: $e');}}
+ Future<void> _handlePresenceSync()async{try{await _syncPresence();}catch(e){_setStatus('Ошибка проверки участников комнаты: $e');}}
+ Future<void> _syncPresence()async{
+  if(channel==null)return;
+  final others=<String>{};
+  final dynamic presenceState=channel!.presence.state;
+  for(final dynamic list in (presenceState as Map).values){
+   for(final dynamic presence in list){
+    final other=presence.payload['id']?.toString()??'';
+    if(other.isNotEmpty&&other!=id)others.add(other);
+   }
+  }
+  for(final other in others){
+   if(seen.add(other)){
+    _setStatus('Участник найден • подготавливаем видеосвязь…');
+    if(id.compareTo(other)<0)await _offer(other);
+   }
+  }
+  final gone=seen.difference(others).toList();
+  for(final other in gone){await _drop(other);seen.remove(other);}
+  if(others.isEmpty&&remotes.isEmpty)_setStatus('Supabase подключён • в комнате пока только вы');
+ }
  Future<void> _handleSignal(Map<String,dynamic> message)async{try{await _signal(message);}catch(e){_setStatus('Ошибка обработки сигнала: $e');}}
  Future<RTCPeerConnection> _getPeer(String other)async{
   if(peers.containsKey(other))return peers[other]!;
@@ -89,7 +118,7 @@ class CallService {
  Future<void> _signal(Map<String,dynamic> m)async{
   final other=m['from']?.toString()??'';if(other.isEmpty||other==id||(m['to']!=null&&m['to']!=id))return;
   switch(m['type']){
-   case 'ready': if(seen.add(other)){_setStatus('Найден участник • согласуем соединение…');await _send({'type':'ready','from':id,'to':other});if(id.compareTo(other)<0)await _offer(other);}break;
+   case 'ready': break;
    case 'offer':
     _setStatus('Получен запрос на видеосвязь…');final pc=await _getPeer(other);await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'offer'));await _flush(other,pc);
     final answer=await pc.createAnswer();await pc.setLocalDescription(answer);await _send({'type':'answer','from':id,'to':other,'sdp':answer.sdp});break;
