@@ -13,11 +13,11 @@ Flutter video calling app using WebRTC media and Supabase Realtime signaling.
 ## Configure Supabase
 Create a **separate Supabase project for Veyra**. Do not reuse credentials from another app.
 
-In Supabase Project Settings → API, copy the Project URL and the publishable/anon key. Never put the service-role key in the app.
+In Supabase Project Settings → API, copy the Project URL and the publishable key. Never put the service-role key in the app.
 
 In GitHub → Settings → Secrets and variables → Actions, create:
 - `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
+- `SUPABASE_PUBLISHABLE_KEY`
 
 Then run Actions → Build Veyra → Run workflow.
 
