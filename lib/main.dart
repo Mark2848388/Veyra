@@ -29,10 +29,10 @@ class _HomePageState extends State<HomePage> {
   if(!ready){setState(()=>status='Добавь ключи Supabase в GitHub Secrets');return;}
   final id=(value??newCode()).trim().toUpperCase(); if(id.isEmpty)return;
   setState((){busy=true;status='Запрашиваем камеру и микрофон…';});
-  try {await call.join(id,(s){if(mounted)setState(()=>status=s);});if(mounted)setState(()=>{room=id;busy=false;});}
-  catch(e){if(mounted)setState(()=>{busy=false;status='Ошибка: $e';});}
+  try {await call.join(id,(s){if(mounted)setState(()=>status=s);});if(mounted)setState(() { room = id; busy = false; });}
+  catch(e){if(mounted)setState(() { busy = false; status = 'Ошибка: $e'; });}
  }
- Future<void> leave() async {await call.leave();if(mounted)setState(()=>{room=null;status='Звонок завершён';});}
+ Future<void> leave() async {await call.leave();if(mounted)setState(() { room = null; status = 'Звонок завершён'; });}
  @override void dispose(){code.dispose();call.dispose();super.dispose();}
  @override Widget build(BuildContext context){
   if(room!=null)return CallPage(room:room!,call:call,onLeave:leave);
@@ -53,7 +53,7 @@ class CallService {
  final id=List.generate(20,(_)=>Random.secure().nextInt(16).toRadixString(16)).join();
  final local=RTCVideoRenderer(); final remotes=<String,RTCVideoRenderer>{}; final peers=<String,RTCPeerConnection>{};
  final iceQueue=<String,List<RTCIceCandidate>>{}; final seen=<String>{};
- MediaStream? stream; RealtimeChannel? channel; void Function(String)? status;
+ MediaStream? stream; RealtimeChannel? channel; void Function(String)? status; void Function()? changed;
  bool muted=false,cameraOff=false,joined=false; String room='';
  Future<void> join(String roomId,void Function(String) onStatus) async {
   room=roomId;status=onStatus;await local.initialize();
@@ -76,7 +76,7 @@ class CallService {
    if(event.streams.isEmpty)return;
    final renderer=remotes.putIfAbsent(other,()=>RTCVideoRenderer());
    if(renderer.textureId==null)await renderer.initialize();
-   renderer.srcObject=event.streams.first;status?.call('В комнате: '+(remotes.length+1).toString()+' участника');
+   renderer.srcObject=event.streams.first;changed?.call();status?.call('В комнате: '+(remotes.length+1).toString()+' участника');
   };
   pc.onConnectionState=(s){if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnected)status?.call('Соединение установлено');};
   return pc;
@@ -117,6 +117,8 @@ class CallPage extends StatefulWidget{
  @override State<CallPage> createState()=>_CallPageState();
 }
 class _CallPageState extends State<CallPage>{
+ @override void initState(){super.initState();widget.call.changed=(){if(mounted)setState((){});};}
+ @override void dispose(){widget.call.changed=null;super.dispose();}
  @override Widget build(BuildContext context){
   final c=widget.call;final videos=[c.local,...c.remotes.values];
   return Scaffold(appBar:AppBar(title:Text('Комната '+widget.room),centerTitle:true),body:Column(children:[
