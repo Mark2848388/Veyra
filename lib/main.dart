@@ -61,8 +61,8 @@ class CallService {
   local.srcObject=stream;
   channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false));
   channel!.onBroadcast(event:'signal',callback:(payload){_signal(Map<String,dynamic>.from(payload));}).subscribe((state,error){
-   if(state==RealtimeSubscribeStatus.subscribed){joined=true;status?.call('Комната $room • ожидаем участников');_send({'type':'ready','from':id});}
-   else if(error!=null){status?.call('Realtime: $error');}
+   if(state==RealtimeSubscribeStatus.subscribed){joined=true;_setStatus('Комната $room • ожидаем участников');_send({'type':'ready','from':id});}
+   else if(error!=null){_setStatus('Ошибка Realtime: $error');}
   });
  }
  Future<void> _send(Map<String,dynamic> data)async{if(channel!=null)await channel!.sendBroadcastMessage(event:'signal',payload:data);}
@@ -76,9 +76,9 @@ class CallService {
    if(event.streams.isEmpty)return;
    final renderer=remotes.putIfAbsent(other,()=>RTCVideoRenderer());
    if(renderer.textureId==null)await renderer.initialize();
-   renderer.srcObject=event.streams.first;changed?.call();status?.call('В комнате: '+(remotes.length+1).toString()+' участника');
+   renderer.srcObject=event.streams.first;_setStatus('В комнате: '+(remotes.length+1).toString()+' участника');
   };
-  pc.onConnectionState=(s){if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnected)status?.call('Соединение установлено');};
+  pc.onConnectionState=(s){if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnected)_setStatus('Соединение установлено');};
   return pc;
  }
  Future<void> _signal(Map<String,dynamic> m)async{
