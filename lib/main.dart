@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -55,18 +56,21 @@ class CallService {
  final iceQueue=<String,List<RTCIceCandidate>>{}; final seen=<String>{};
  MediaStream? stream; RealtimeChannel? channel; void Function(String)? status; void Function()? changed;
  bool muted=false,cameraOff=false,joined=false; String room='';
- void _setStatus(String value){status?.call(value);changed?.call();}
+ String currentStatus='Подключаемся к комнате…';
+ void _setStatus(String value){currentStatus=value;status?.call(value);changed?.call();}
  Future<void> join(String roomId,void Function(String) onStatus) async {
   room=roomId;status=onStatus;await local.initialize();
   stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':{'facingMode':'user','width':1280,'height':720,'frameRate':24}});
   local.srcObject=stream;
   channel=Supabase.instance.client.channel('veyra-room-$room', opts: const RealtimeChannelConfig(private: false));
-  channel!.onBroadcast(event:'signal',callback:(payload){final data=payload['payload'];if(data is Map){_signal(Map<String,dynamic>.from(data));}else{_signal(Map<String,dynamic>.from(payload));}}).subscribe((state,error){
-   if(state==RealtimeSubscribeStatus.subscribed){joined=true;_setStatus('Комната $room • ожидаем участников');_send({'type':'ready','from':id});}
-   else if(error!=null){_setStatus('Ошибка Realtime: $error');}
+  channel!.onBroadcast(event:'signal',callback:(payload){final data=payload['payload'];final message=data is Map?Map<String,dynamic>.from(data):Map<String,dynamic>.from(payload);_handleSignal(message);}).subscribe((state,error){
+   if(state==RealtimeSubscribeStatus.subscribed){joined=true;_setStatus('Supabase подключён • ожидаем второго участника');_send({'type':'ready','from':id});}
+   else if(error!=null){_setStatus('Ошибка Supabase Realtime: $error');}
+   else{_setStatus('Подключение к Supabase: $state');}
   });
  }
- Future<void> _send(Map<String,dynamic> data)async{if(channel!=null)await channel!.sendBroadcastMessage(event:'signal',payload:data);}
+ Future<void> _send(Map<String,dynamic> data)async{try{if(channel==null||!channel!.canPush){_setStatus('Нет активного канала Supabase — сигнал не отправлен');return;}await channel!.sendBroadcastMessage(event:'signal',payload:data);}catch(e){_setStatus('Не удалось отправить сигнал: $e');}}
+ Future<void> _handleSignal(Map<String,dynamic> message)async{try{await _signal(message);}catch(e){_setStatus('Ошибка обработки сигнала: $e');}}
  Future<RTCPeerConnection> _getPeer(String other)async{
   if(peers.containsKey(other))return peers[other]!;
   final pc=await createPeerConnection({'iceServers':[{'urls':'stun:stun.l.google.com:19302'},{'urls':'stun:stun1.l.google.com:19302'}],'sdpSemantics':'unified-plan'});
@@ -77,20 +81,20 @@ class CallService {
    if(event.streams.isEmpty)return;
    final renderer=remotes.putIfAbsent(other,()=>RTCVideoRenderer());
    if(renderer.textureId==null)await renderer.initialize();
-   renderer.srcObject=event.streams.first;_setStatus('В комнате: '+(remotes.length+1).toString()+' участника');
+   renderer.srcObject=event.streams.first;_setStatus('Видео подключено • участников: '+(remotes.length+1).toString());
   };
-  pc.onConnectionState=(s){if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnected)_setStatus('Соединение установлено');};
+  pc.onConnectionState=(s){if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnected){_setStatus('Соединение установлено');}else if(s==RTCPeerConnectionState.RTCPeerConnectionStateFailed){_setStatus('WebRTC не смог соединить устройства. Вероятно, нужен TURN-сервер.');}else if(s==RTCPeerConnectionState.RTCPeerConnectionStateDisconnected){_setStatus('Связь прервалась • пытаемся восстановить…');}else if(s==RTCPeerConnectionState.RTCPeerConnectionStateConnecting){_setStatus('Устанавливаем видеосвязь…');}};
   return pc;
  }
  Future<void> _signal(Map<String,dynamic> m)async{
   final other=m['from']?.toString()??'';if(other.isEmpty||other==id||(m['to']!=null&&m['to']!=id))return;
   switch(m['type']){
-   case 'ready': if(seen.add(other))await _send({'type':'ready','from':id,'to':other});if(id.compareTo(other)<0)await _offer(other);break;
+   case 'ready': _setStatus('Найден участник • согласуем соединение…');if(seen.add(other))await _send({'type':'ready','from':id,'to':other});if(id.compareTo(other)<0)await _offer(other);break;
    case 'offer':
-    final pc=await _getPeer(other);await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'offer'));await _flush(other,pc);
+    _setStatus('Получен запрос на видеосвязь…');final pc=await _getPeer(other);await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'offer'));await _flush(other,pc);
     final answer=await pc.createAnswer();await pc.setLocalDescription(answer);await _send({'type':'answer','from':id,'to':other,'sdp':answer.sdp});break;
    case 'answer':
-    final pc=peers[other];if(pc!=null){await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'answer'));await _flush(other,pc);}break;
+    _setStatus('Ответ получен • устанавливаем видеосвязь…');final pc=peers[other];if(pc!=null){await pc.setRemoteDescription(RTCSessionDescription(m['sdp'],'answer'));await _flush(other,pc);}break;
    case 'ice':
     final c=RTCIceCandidate(m['candidate'],m['mid'],m['line']);final pc=peers[other];
     if(pc==null||await pc.getRemoteDescription()==null){iceQueue.putIfAbsent(other,()=>[]).add(c);}else{await pc.addCandidate(c);}break;
@@ -122,9 +126,10 @@ class _CallPageState extends State<CallPage>{
  @override void dispose(){widget.call.changed=null;super.dispose();}
  @override Widget build(BuildContext context){
   final c=widget.call;final videos=[c.local,...c.remotes.values];
-  return Scaffold(appBar:AppBar(title:Text('Комната '+widget.room),centerTitle:true),body:Column(children:[
-   Expanded(child:GridView.count(padding:const EdgeInsets.all(12),crossAxisCount:videos.length==1?1:2,mainAxisSpacing:10,crossAxisSpacing:10,children:[
-    _Tile(renderer:c.local,label:'Вы',mirror:true),...c.remotes.values.map((r)=>_Tile(renderer:r,label:'Участник'))
+  return Scaffold(appBar:AppBar(title:Text('Комната '+widget.room),centerTitle:true,actions:[IconButton(tooltip:'Скопировать код комнаты',onPressed:()=>Clipboard.setData(ClipboardData(text:widget.room)),icon:const Icon(Icons.copy))]),body:Column(children:[
+   Container(width:double.infinity,margin:const EdgeInsets.fromLTRB(12,10,12,0),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xff202633),borderRadius:BorderRadius.circular(14)),child:Row(children:[const Icon(Icons.wifi_tethering,color:Color(0xffb7a9ff)),const SizedBox(width:10),Expanded(child:Text(c.currentStatus,style:const TextStyle(fontSize:13),maxLines:3,overflow:TextOverflow.ellipsis))])),
+   Expanded(child:GridView.count(padding:const EdgeInsets.all(12),crossAxisCount:(videos.length==1)?1:2,mainAxisSpacing:10,crossAxisSpacing:10,children:[
+    _Tile(renderer:c.local,label:'Вы',mirror:true),if(c.remotes.isEmpty)_WaitingTile(status:c.currentStatus) else ...c.remotes.values.map((r)=>_Tile(renderer:r,label:'Участник'))
    ])),
    Container(padding:const EdgeInsets.fromLTRB(12,14,12,24),decoration:const BoxDecoration(color:Color(0xff141923)),child:Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
     _Action(icon:c.muted?Icons.mic_off:Icons.mic,label:'Микрофон',onTap:()=>setState(c.toggleMute)),
@@ -134,6 +139,10 @@ class _CallPageState extends State<CallPage>{
    ]))
   ]));
  }
+}
+class _WaitingTile extends StatelessWidget{
+ final String status;const _WaitingTile({required this.status});
+ @override Widget build(BuildContext context)=>ClipRRect(borderRadius:BorderRadius.circular(20),child:Container(color:const Color(0xff171d28),padding:const EdgeInsets.all(24),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Icon(Icons.hourglass_top_rounded,size:42,color:Color(0xffb7a9ff)),const SizedBox(height:14),const Text('Ожидаем участника',style:TextStyle(fontSize:18,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text('Попросите второго человека ввести тот же код комнаты.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70)),const SizedBox(height:12),Text(status,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffb7a9ff),fontSize:12))])));
 }
 class _Tile extends StatelessWidget{
  final RTCVideoRenderer renderer;final String label;final bool mirror;
